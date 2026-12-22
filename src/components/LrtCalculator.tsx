@@ -4,14 +4,14 @@ import '../styles/lrt.css';
 import '../styles/lrtSchedule.css';
 import '../styles/lrtMethod.css';
 import { selectionAfterClick, selectionAfterDrop, type Endpoint } from '../utils/lrtSelection';
-import { departuresFor, empiricalTravelMinutes, formatClock, getScheduleMode, scheduleLabel } from '../utils/lrtSchedule';
+import { departuresFor, departureDestination, empiricalTravelMinutes, formatClock, scheduleNow, scheduleLabel } from '../utils/lrtSchedule';
 import { useLrtMapViewport } from '../utils/useLrtMapViewport';
 
 const blue = '#304bb2', green = '#078359';
 const points: [number, number][] = stations.map((_, i) => i < 8 ? [272, 64 + i * 52] : i < 14 ? [378, 538 + (i-8)*52] : [252, ({14:642,15:538,16:590,17:486} as Record<number,number>)[i]]);
 const mobilePoints: [number, number][] = stations.map((_, i) => i < 8 ? [252, 70 + i * 64] : i < 14 ? [440, 590 + (i-8) * 70] : [220, ({14:800,15:660,16:730,17:590} as Record<number,number>)[i]]);
 const mobileStationNameLines: Record<number, string[]> = { 4: ['Pancoran bank', 'bjb'], 9: ['Jati Bening', 'Baru'], 15: ['Kampung', 'Rambutan'], 17: ['Taman Mini', '(TMII)'] };
-const shortNames: Record<number,string> = {0:'Dukuh Atas BNI',4:'Pancoran bank bjb',17:'Taman Mini (TMII)'};
+const shortNames: Record<number,string> = {4:'Pancoran bank bjb',17:'Taman Mini (TMII)'};
 type DragPosition = { endpoint: Endpoint; x: number; y: number; drop: number | null };
 type ActiveDrag = { endpoint: Endpoint; index: number; pointerId: number; startX: number; startY: number; moved: boolean };
 function Icon({type}:{type:'train'|'swap'|'arrow'|'reset'}) {
@@ -93,10 +93,9 @@ export default function LrtCalculator() {
   window.setTimeout(()=>{suppressClick.current=false;},0);
  }
  function reset() { const drag=activeDrag.current; activeDrag.current=null; setDragPosition(null); if(drag&&svgRef.current?.hasPointerCapture(drag.pointerId)) svgRef.current.releasePointerCapture(drag.pointerId); mapViewport.reset(); setFrom(null); setTo(null); setTarget('from'); }
- const scheduleMode = getScheduleMode(now);
- const currentMinute = now.getHours() * 60 + now.getMinutes();
- const currentDateLabel = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now);
- const nextDepartures = from !== null ? departuresFor(from, scheduleMode, currentMinute, 3) : [];
+ const { mode: scheduleMode, minute: currentMinute } = scheduleNow(now);
+ const currentDateLabel = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now);
+ const nextDepartures = from !== null ? departuresFor(from, scheduleMode, currentMinute, 3, to) : [];
  return <div className="lrt-app">
   <header className="lrt-header"><a href="/lrt/" className="lrt-brand"><span className="brand-icon"><Icon type="train"/></span><span>Kalkulator <b>LRT Jabodebek</b></span></a></header>
   <main className="lrt-main">
@@ -150,11 +149,38 @@ export default function LrtCalculator() {
       <div className="fare-result" aria-live="polite" aria-atomic="true"><div className="fare-top"><span>Tarif perjalanan</span><span className="fare-tag">{peak?'JAM SIBUK':'DI LUAR JAM SIBUK'}</span></div><div className={`fare-value ${!ready?'empty':''}`}>{ready?rupiah(total):'Rp—'}</div>{!ready&&<p>Pilih asal dan tujuan untuk melihat tarif.</p>}
        {ready&&<div className="fare-breakdown"><div><span>Tarif pada tabel</span><b>{rupiah(raw)}</b></div><div><span>Batas maksimal {peak?'jam sibuk':'di luar jam sibuk'}</span><b>{rupiah(peak?20000:10000)}</b></div>{raw>total&&<div className="savings"><span>Potongan batas tarif</span><b>−{rupiah(raw-total)}</b></div>}</div>}
       </div>
-      {from!==null&&<section className="schedule-card" aria-live="polite"><div className="schedule-heading"><div><h3>Keberangkatan berikutnya</h3><p>{currentDateLabel} · {scheduleLabel(scheduleMode)}</p></div><span className="schedule-clock"><b>JAM SEKARANG</b><strong>{formatClock(currentMinute)} WIB</strong></span></div>{nextDepartures.length?<div className="departure-list">{nextDepartures.map((departure,i)=><div className="departure-row" key={`${departure}-${i}`}><span className="departure-time">{formatClock(departure)}</span><span className="departure-label">{i===0?'Berikutnya':`+${i+1} kereta`}</span>{ready&&<span className="arrival-time">Estimasi tiba {formatClock(departure+travelMinutes)} WIB</span>}</div>)}</div>:<p className="schedule-empty">Tidak ada keberangkatan lagi hari ini.</p>}{ready?<details className="schedule-method"><summary>Cara menghitung estimasi</summary><p>Durasi <b>{travelMinutes} menit</b> adalah jumlah ΔT pada setiap segmen rute. ΔT diambil dari selisih waktu keberangkatan kereta yang sama di dua stasiun berurutan.</p></details>:<p className="schedule-footnote">Pilih tujuan untuk melihat estimasi tiba.</p>}</section>}
+      {from !== null && <section className="schedule-card" aria-live="polite">
+       <div className="schedule-heading">
+        <div><h3>Keberangkatan berikutnya</h3><p>{currentDateLabel} · {scheduleLabel(scheduleMode)}</p></div>
+        <span className="schedule-clock"><b>JAM SEKARANG</b><strong>{formatClock(currentMinute)} WIB</strong></span>
+       </div>
+       {nextDepartures.length ? <div className="departure-list">
+        {nextDepartures.map((departure, i) => {
+         const destination = departureDestination(from, scheduleMode, departure);
+         return <div className="departure-row" key={`${departure}-${i}`}>
+          <span className="departure-time">{formatClock(departure)}</span>
+          <span className="departure-label">{destination ? `→ ${destination}` : i === 0 ? 'Berikutnya' : `+${i+1} kereta`}</span>
+          {ready && <span className="arrival-time">Estimasi tiba <span>{formatClock(departure+travelMinutes)} WIB</span></span>}
+         </div>;
+        })}
+       </div> : <p className="schedule-empty">Tidak ada keberangkatan lagi hari ini.</p>}
+       {from !== 0 && from !== 13 && from !== 14 && nextDepartures.length > 0 &&
+        <p className="schedule-footnote">Jadwal mencakup semua arah. Periksa tujuan kereta di peron.</p>}
+       {ready ? <details className="schedule-method">
+        <summary>Cara menghitung estimasi</summary>
+        <p>Estimasi tiba dihitung dari jam berangkat ditambah perkiraan durasi antarstasiun di rute ini, total <b>{travelMinutes} menit</b>.</p>
+       </details> : <p className="schedule-footnote">Pilih tujuan untuk melihat estimasi tiba.</p>}
+      </section>}
      </section>
     </aside>
    </div>
   </main>
-  <footer className="lrt-page-footer"><span className="official-links">Data berdasarkan situs resmi LRT Jabodebek: <a href="https://lrtjabodebek.kai.id/informasi-tarif" target="_blank" rel="noreferrer">Informasi tarif <ExternalLinkIcon /></a> dan <a href="https://lrtjabodebek.kai.id/jadwal-keberangkatan" target="_blank" rel="noreferrer">Jadwal keberangkatan <ExternalLinkIcon /></a>.</span><span className="disclaimer">Disclaimer: Kalkulator nonresmi. Informasi bersifat estimasi dan dapat berubah. Verifikasi sebelum berangkat.</span></footer>
+  <footer className="lrt-page-footer">
+   <span className="official-links">
+    Data berdasarkan situs resmi LRT Jabodebek: <a href="https://lrtjabodebek.kai.id/informasi-tarif" target="_blank" rel="noreferrer">Informasi tarif <ExternalLinkIcon /></a> dan <a href="https://lrtjabodebek.kai.id/jadwal-keberangkatan" target="_blank" rel="noreferrer">Jadwal keberangkatan <ExternalLinkIcon /></a>.
+    <span className="board-source">Jadwal per tujuan dari Dukuh Atas BSI bersumber dari papan jadwal di Stasiun LRT Jatibening Baru yang difoto pada <time dateTime="2026-11-08">8 November 2026</time>.</span>
+   </span>
+   <span className="disclaimer">Disclaimer: Kalkulator nonresmi. Informasi bersifat estimasi dan dapat berubah. Verifikasi sebelum berangkat.</span>
+  </footer>
  </div>;
 }

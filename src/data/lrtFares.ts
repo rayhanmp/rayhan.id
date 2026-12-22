@@ -1,5 +1,5 @@
 // Source: fare matrix supplied by the user. Order is kept exactly as supplied.
-export const stations = ['Dukuh Atas BNI', 'Setiabudi', 'Rasuna Said', 'Kuningan', 'Pancoran bank bjb', 'Cikoko', 'Ciliwung', 'Cawang', 'Halim', 'Jati Bening Baru', 'Cikunir 1', 'Cikunir 2', 'Bekasi Barat', 'Jati Mulya', 'Harjamukti', 'Kampung Rambutan', 'Ciracas', 'Taman Mini'];
+export const stations = ['Dukuh Atas BSI', 'Setiabudi', 'Rasuna Said', 'Kuningan', 'Pancoran bank bjb', 'Cikoko', 'Ciliwung', 'Cawang', 'Halim', 'Jati Bening Baru', 'Cikunir 1', 'Cikunir 2', 'Bekasi Barat', 'Jati Mulya', 'Harjamukti', 'Kampung Rambutan', 'Ciracas', 'Taman Mini'];
 export const fares = [
  [5000,5000,5700,7100,8500,9900,10600,11300,13400,16200,18300,19000,20000,20000,20000,16200,17600,14800],
  [5000,5000,5000,6400,7800,9200,9900,10600,12700,15500,17600,18300,20000,20000,20000,15500,16900,14100],

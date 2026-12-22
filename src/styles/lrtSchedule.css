@@ -3,7 +3,7 @@
 }
 
 .departure-row:has(.arrival-time) {
-  grid-template-columns: 58px 1fr auto;
+  grid-template-columns: auto minmax(max-content, 1fr) auto;
 }
 
 .schedule-heading h3 {
@@ -37,6 +37,18 @@
 
 .departure-label {
   font-size: 13px;
+  color: #354857;
+}
+
+.arrival-time span {
+  white-space: nowrap;
+}
+
+.board-source {
+  display: block;
+  margin-top: 5px;
+  line-height: 1.5;
+  text-wrap: pretty;
 }
 
 .arrival-time {
@@ -65,10 +77,6 @@
   .departure-row {
     grid-template-columns: 56px 1fr;
     padding: 10px;
-  }
-
-  .departure-row:has(.arrival-time) {
-    grid-template-columns: 56px 1fr auto;
   }
 
   .schedule-heading h3 {

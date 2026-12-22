@@ -1,8 +1,9 @@
 export {
   departuresFor,
+  departureDestination,
   empiricalTravelMinutes,
   formatClock,
-  getScheduleMode,
+  scheduleNow,
   scheduleLabel,
   type ScheduleMode,
 } from '../data/lrtTimetable';
