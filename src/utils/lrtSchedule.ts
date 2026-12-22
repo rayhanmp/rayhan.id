@@ -1,6 +1,5 @@
 export {
   departuresFor,
-  departureDestination,
   empiricalTravelMinutes,
   formatClock,
   scheduleNow,

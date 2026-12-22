@@ -1,5 +1,6 @@
 import { branches } from './lrtFares';
 import { dukuhAtas } from './lrtDukuhAtas';
+import { toDukuhAtas, toHarjamukti } from './lrtCibubur';
 
 export type ScheduleMode = 'weekday' | 'holiday';
 
@@ -23,10 +24,7 @@ const encodedTimetables: Record<ScheduleMode, string[]> = {
     '8x8898889888272626262726262627262626272626262728174472817447281838383838383838383838383838383838383838383838383838383892653809265380926826272626262726262627262626272626262726262627262627192662827538175480c0c0ccccccc',
     '8t8889888988836262626362626263626262636262627281744728174472817456565656565656565656565656565656565656565656565656565b092653809265380926826362626263626262636262626362626263626262636262719266282753817548093939ccccccc',
     '8o898889888988898889888988899bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbg88988898889888988898889888988898889ccccccccc',
-    '8u89888988898889888988898817abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb588988898889888988898889888988898888cccccccccc',
-    '95888988898444445444444454444444544444441444453892653809265381a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1471917447191744715444444454444444544444445444444454444444544444445443571926628275381666666666cccccc',
-    '919888988898262627262626272626262726262332727182b47182654718274747474747474747474747474747474747474747474747474747474526538182653818265336262626362626263626262636262626362626263626262635381754808448183570c0c0c0ccccccc',
-    '99889888983544453535444535354445353544453053545b08365380836547474747474747474747474747474747474747474747474747474747474281744728174472353544453535444535354445353544453535444535354445353543571836628266372a2a2a2a2accccc',
+    '', '', '', '', // Harjamukti through TMII use complete weekday trips.
   ],
   holiday: [
     '', // Dukuh Atas is handled separately.
@@ -71,25 +69,64 @@ export function scheduleNow(now: Date) {
   return { mode, minute: wib.getUTCHours() * 60 + wib.getUTCMinutes() };
 }
 
-export function departureDestination(station: number, mode: ScheduleMode, departure: number): string | null {
-  if (station !== 0) return null;
-  const board = dukuhAtas[mode];
-  if (board.harjamukti.includes(departure)) return 'Harjamukti';
-  if (board.jatimulya.includes(departure)) return 'Jatimulya';
-  return null;
+type Departure = {
+  minute: number;
+  destination: string | null;
+  scheduledArrival?: number;
+};
+
+const [cibubur, bekasi] = branches;
+const towardDukuhAtas = [...cibubur].reverse();
+
+function cibuburDepartures(from: number, to: number | null): Departure[] {
+  const rows: Departure[] = [];
+  for (const { stops, trips, destination } of [
+    { stops: cibubur, trips: toHarjamukti, destination: 'Harjamukti' },
+    { stops: towardDukuhAtas, trips: toDukuhAtas, destination: 'Dukuh Atas BSI' },
+  ]) {
+    const start = stops.indexOf(from);
+    const end = to === null ? null : stops.indexOf(to);
+    if (start < 0 || start === stops.length - 1 || (end !== null && end <= start)) continue;
+    for (const trip of trips) {
+      rows.push({
+        minute: trip[start],
+        destination,
+        scheduledArrival: end === null ? undefined : trip[end],
+      });
+    }
+  }
+  return rows;
 }
 
-export function departuresFor(station: number, mode: ScheduleMode, fromMinute: number, count = 3, target?: number | null): number[] {
-  let times = timetables[mode][station] ?? [];
+export function departuresFor(station: number, mode: ScheduleMode, fromMinute: number, target: number | null, count = 3) {
+  const onCibubur = cibubur.includes(station);
+  const shared = bekasi.includes(station) && onCibubur;
+  const viaCawang = target !== null && !branches.some(line => line.includes(station) && line.includes(target));
+  const end = viaCawang ? 7 : target;
+  const useTrips = mode === 'weekday' && onCibubur && (end === null || cibubur.includes(end));
+  const rows: Departure[] = useTrips ? cibuburDepartures(station, end) : [];
+
+  // Keep the destination on each row. The two sources can list different
+  // services at the same minute at Dukuh Atas.
   if (station === 0) {
-    const board = dukuhAtas[mode];
-    const [cibubur, bekasi] = branches;
-    times = [
-      ...(target == null || cibubur.includes(target) ? board.harjamukti : []),
-      ...(target == null || bekasi.includes(target) ? board.jatimulya : []),
-    ].sort((a, b) => a - b);
+    if (mode === 'holiday' && (target === null || cibubur.includes(target))) {
+      for (const minute of dukuhAtas.holiday.harjamukti) rows.push({ minute, destination: 'Harjamukti' });
+    }
+    if (target === null || bekasi.includes(target)) {
+      for (const minute of dukuhAtas[mode].jatimulya) rows.push({ minute, destination: 'Jatimulya' });
+    }
+  } else if (!useTrips) {
+    for (const minute of timetables[mode][station]) rows.push({ minute, destination: null });
   }
-  return times.filter(time => time >= fromMinute).slice(0, count);
+
+  const departures = rows.filter(row => row.minute >= fromMinute)
+    .sort((a, b) => a.minute - b.minute).slice(0, count);
+  return {
+    departures,
+    viaCawang,
+    cibuburOnly: useTrips && station !== 0 && shared && (target === null || bekasi.includes(target)),
+    allDirections: !useTrips && station !== 0 && station !== 13 && station !== 14,
+  };
 }
 
 export function formatClock(absoluteMinute: number) {
