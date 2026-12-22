@@ -1,11 +1,4 @@
-// Weekday schedules from the LRT Jabodebek Instagram tables.
-// One row here is one complete column in the source, in travel order (WIB).
-function readTrips(text: string) {
-  return text.trim().split('\n').map(row => row.trim().split(/\s+/).map(time => {
-    const [hour, minute] = time.split(':').map(Number);
-    return hour * 60 + minute;
-  }));
-}
+import { readTrips } from './lrtTrips';
 
 // Harjamukti, Ciracas, Kampung Rambutan, TMII, Cawang, Ciliwung, Cikoko,
 // Pancoran, Kuningan, Rasuna Said, Setiabudi, Dukuh Atas BSI.

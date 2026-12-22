@@ -4,7 +4,7 @@ import '../styles/lrt.css';
 import '../styles/lrtSchedule.css';
 import '../styles/lrtMethod.css';
 import { selectionAfterClick, selectionAfterDrop, type Endpoint } from '../utils/lrtSelection';
-import { departuresFor, empiricalTravelMinutes, formatClock, scheduleNow, scheduleLabel } from '../utils/lrtSchedule';
+import { departuresFor, empiricalTravelMinutes, formatClock, scheduleNow, scheduleLabel, transferMinutes } from '../utils/lrtSchedule';
 import { useLrtMapViewport } from '../utils/useLrtMapViewport';
 
 const blue = '#304bb2', green = '#078359';
@@ -44,7 +44,6 @@ export default function LrtCalculator() {
  const trunkXs = mapViewport.mobile ? [220,284] : [252,292];
  const ready = from !== null && to !== null;
  const route = ready ? routeBetween(from,to) : [];
- const travelMinutes = ready ? empiricalTravelMinutes(route) : 0;
  const raw = ready ? fares[from][to] : 0;
  const total = ready ? fareBetween(from,to,peak) : 0;
  function selectStation(index:number) {
@@ -97,9 +96,7 @@ export default function LrtCalculator() {
  const currentDateLabel = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now);
  const schedule = from !== null && from !== to ? departuresFor(from, scheduleMode, currentMinute, to) : null;
  const nextDepartures = schedule?.departures ?? [];
- const hasTripTimes = nextDepartures.some(row => row.scheduledArrival !== undefined);
- const hasEstimates = nextDepartures.some(row => row.scheduledArrival === undefined);
- const afterCawang = schedule?.viaCawang ? empiricalTravelMinutes(route.slice(route.indexOf(7))) : 0;
+ const travelMinutes = ready && scheduleMode === 'holiday' ? empiricalTravelMinutes(route) : 0;
  return <div className="lrt-app">
   <header className="lrt-header"><a href="/lrt/" className="lrt-brand"><span className="brand-icon"><Icon type="train"/></span><span>Kalkulator <b>LRT Jabodebek</b></span></a></header>
   <main className="lrt-main">
@@ -159,24 +156,31 @@ export default function LrtCalculator() {
         <span className="schedule-clock"><b>JAM SEKARANG</b><strong>{formatClock(currentMinute)} WIB</strong></span>
        </div>
        {nextDepartures.length ? <div className="departure-list">
-        {nextDepartures.map(({ minute, destination, scheduledArrival }, i) => (
+        {nextDepartures.map(({ minute, destination, scheduledArrival, transfer, alternateMinute }, i) => (
          <div className="departure-row" key={`${minute}-${i}`}>
           <span className="departure-time">{formatClock(minute)}</span>
           <span className="departure-label">{destination ? `→ ${destination}` : i === 0 ? 'Berikutnya' : `+${i+1} kereta`}</span>
-          {ready && <span className="arrival-time">Estimasi tiba <span>{formatClock(scheduledArrival === undefined ? minute + travelMinutes : scheduledArrival + afterCawang)} WIB</span></span>}
+          {ready && <span className="arrival-time">{scheduledArrival === null
+           ? 'Jam tiba belum tersedia'
+           : <>Estimasi tiba <span>{formatClock(scheduledArrival ?? minute + travelMinutes)} WIB</span></>}</span>}
+          {transfer && <span className="departure-note">Tiba di Cawang {formatClock(transfer.arrival)}. Lanjut ke {transfer.destination} pukul {formatClock(transfer.departure)}.</span>}
+          {alternateMinute && <span className="departure-note">Tabel juga mencantumkan {formatClock(alternateMinute)} untuk kereta ini. Gunakan jam lebih awal.</span>}
          </div>
         ))}
-       </div> : <p className="schedule-empty">Tidak ada keberangkatan lagi hari ini{schedule.cibuburOnly ? ' untuk Lin Cibubur' : ''}.</p>}
-       {schedule.cibuburOnly && nextDepartures.length > 0 &&
-        <p className="schedule-footnote">Hanya Lin Cibubur yang ditampilkan. Lin Bekasi juga melayani ruas ini.</p>}
+       </div> : <p className="schedule-empty">{schedule.viaCawang && scheduleMode === 'weekday'
+        ? 'Tidak ada lagi perjalanan dengan sambungan di Cawang hari ini.'
+        : 'Tidak ada keberangkatan lagi hari ini.'}</p>}
        {schedule.allDirections && nextDepartures.length > 0 &&
         <p className="schedule-footnote">Jadwal mencakup semua arah. Periksa tujuan kereta di peron.</p>}
-       {schedule.viaCawang && nextDepartures.length > 0 &&
+       {scheduleMode === 'holiday' && schedule.viaCawang && nextDepartures.length > 0 &&
         <p className="schedule-footnote">Transit di Cawang. Estimasi tiba di tujuan belum termasuk waktu tunggu kereta berikutnya.</p>}
        {nextDepartures.length > 0 && (ready ? <details className="schedule-method">
         <summary>Cara menghitung estimasi</summary>
-        {hasTripTimes && <p>Untuk Lin Cibubur, jam berangkat dan estimasi tiba di {schedule.viaCawang ? 'Cawang' : stations[to]} mengikuti jadwal kereta yang sama.{schedule.viaCawang && ' Durasi dari Cawang ke tujuan ditambahkan berdasarkan perkiraan waktu antarstasiun.'}</p>}
-        {hasEstimates && <p>{hasTripTimes ? 'Untuk Lin Bekasi, estimasi' : 'Estimasi'} tiba dihitung dari jam berangkat ditambah perkiraan durasi antarstasiun, total <b>{travelMinutes} menit</b>.</p>}
+        {scheduleMode === 'holiday'
+         ? <p>Estimasi tiba dihitung dari jam berangkat ditambah perkiraan durasi antarstasiun, total <b>{travelMinutes} menit</b>.</p>
+         : schedule.viaCawang
+          ? <p>Estimasi mengikuti jadwal kedua kereta, termasuk waktu tunggu di Cawang. Kalkulator memilih sambungan pertama dengan waktu transit minimal {transferMinutes} menit.</p>
+          : <p>Jam berangkat dan estimasi tiba di {stations[to]} mengikuti jadwal kereta yang sama. Jika waktu di tabel tidak konsisten, estimasi tidak ditampilkan.</p>}
        </details> : <p className="schedule-footnote">Pilih tujuan untuk melihat estimasi tiba.</p>)}
       </section>}
      </section>
@@ -186,8 +190,8 @@ export default function LrtCalculator() {
   <footer className="lrt-page-footer">
    <span className="official-links">
     Data berdasarkan situs resmi LRT Jabodebek: <a href="https://lrtjabodebek.kai.id/informasi-tarif" target="_blank" rel="noreferrer">Informasi tarif <ExternalLinkIcon /></a> dan <a href="https://lrtjabodebek.kai.id/jadwal-keberangkatan" target="_blank" rel="noreferrer">Jadwal keberangkatan <ExternalLinkIcon /></a>.
-    <span className="board-source">Jadwal hari kerja Lin Cibubur bersumber dari <a href="https://www.instagram.com/lrt_jabodebek/" target="_blank" rel="noreferrer">Instagram LRT Jabodebek <ExternalLinkIcon /></a>.</span>
-    <span className="board-source">Jadwal dari Dukuh Atas BSI ke Jatimulya dan jadwal akhir pekan ke Harjamukti mengacu pada papan jadwal di Stasiun LRT Jatibening Baru yang difoto pada <time dateTime="2026-11-08">8 November 2026</time>.</span>
+    <span className="board-source">Jadwal hari kerja Lin Cibubur dan Lin Bekasi bersumber dari <a href="https://www.instagram.com/lrt_jabodebek/" target="_blank" rel="noreferrer">Instagram LRT Jabodebek <ExternalLinkIcon /></a>.</span>
+    <span className="board-source">Jadwal akhir pekan dari Dukuh Atas BSI mengacu pada papan jadwal di Stasiun LRT Jatibening Baru yang difoto pada <time dateTime="2026-11-08">8 November 2026</time>.</span>
    </span>
    <span className="disclaimer">Disclaimer: Kalkulator nonresmi. Informasi bersifat estimasi dan dapat berubah. Verifikasi sebelum berangkat.</span>
   </footer>

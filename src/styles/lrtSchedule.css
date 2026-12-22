@@ -3,7 +3,14 @@
 }
 
 .departure-row:has(.arrival-time) {
-  grid-template-columns: auto minmax(max-content, 1fr) auto;
+  grid-template-columns: auto minmax(86px, 1fr) auto;
+}
+
+.departure-note {
+  grid-column: 1 / -1;
+  color: #536c7c;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .schedule-heading h3 {
