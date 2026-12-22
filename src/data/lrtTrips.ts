@@ -1,4 +1,4 @@
-// Weekday schedules from the LRT Jabodebek Instagram tables.
+// Weekday tables posted by LRT Jabodebek on 9 December 2026, weekends on 3 February 2026.
 // One row here is one complete column in the source, in travel order (WIB).
 // A dash means the source time is inconsistent and cannot be used.
 export function readTrips(text: string) {

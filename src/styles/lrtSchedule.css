@@ -51,6 +51,13 @@
   white-space: nowrap;
 }
 
+.schedule-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-top: 3px;
+}
+
 .board-source {
   display: block;
   margin-top: 5px;
