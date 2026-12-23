@@ -21,23 +21,6 @@
   font-size: 13px;
 }
 
-.schedule-clock {
-  display: grid;
-  gap: 2px;
-  text-align: right;
-}
-
-.schedule-clock b {
-  color: #536c7c;
-  font-size: 10px;
-  letter-spacing: 0.04em;
-}
-
-.schedule-clock strong {
-  color: #536c7c;
-  font-size: 15px;
-}
-
 .departure-time {
   font-size: 18px;
 }
@@ -99,10 +82,6 @@
 
   .schedule-heading p {
     font-size: 12px;
-  }
-
-  .schedule-clock strong {
-    font-size: 14px;
   }
 
   .departure-time {

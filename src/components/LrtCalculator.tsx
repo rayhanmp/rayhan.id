@@ -4,7 +4,10 @@ import '../styles/lrt.css';
 import '../styles/lrtSchedule.css';
 import '../styles/lrtMethod.css';
 import { selectionAfterClick, selectionAfterDrop, type Endpoint } from '../utils/lrtSelection';
-import { departuresFor, formatClock, scheduleNow, scheduleLabel, transferMinutes } from '../utils/lrtSchedule';
+import { departuresFor, formatClock, scheduleLabel } from '../utils/lrtSchedule';
+import { planAt } from '../utils/lrtPlanning';
+import { nearestStation } from '../utils/lrtNearest';
+import '../styles/lrtPlanner.css';
 import { useLrtMapViewport } from '../utils/useLrtMapViewport';
 
 const blue = '#304bb2', green = '#078359';
@@ -24,9 +27,27 @@ function ExternalLinkIcon() {
 export default function LrtCalculator() {
  const [from,setFrom] = useState<number|null>(null), [to,setTo] = useState<number|null>(null);
  const [target,setTarget] = useState<'from'|'to'>('from');
- const [peak,setPeak] = useState(true);
- const [now,setNow] = useState(() => new Date());
- useEffect(() => { const timer = window.setInterval(() => setNow(new Date()), 30000); return () => window.clearInterval(timer); }, []);
+ const [manualPeak, setManualPeak] = useState<boolean | null>(null);
+ const [planned, setPlanned] = useState<{ date: string; time: string } | null>(null);
+ const [locating, setLocating] = useState(false);
+ const [locationNote, setLocationNote] = useState('');
+ const locationRequest = useRef(0);
+ const [now, setNow] = useState<Date | null>(null);
+ useEffect(() => {
+  let timer: number;
+  function refresh() {
+   window.clearTimeout(timer);
+   const current = new Date();
+   setNow(current);
+   timer = window.setTimeout(refresh, 60000 - current.getTime() % 60000);
+  }
+  refresh();
+  document.addEventListener('visibilitychange', refresh);
+  return () => {
+   window.clearTimeout(timer);
+   document.removeEventListener('visibilitychange', refresh);
+  };
+ }, []);
  const svgRef = useRef<SVGSVGElement>(null);
  const activeDrag = useRef<ActiveDrag|null>(null);
  const suppressClick = useRef(false);
@@ -42,12 +63,49 @@ export default function LrtCalculator() {
  const mapViewport = useLrtMapViewport(cancelEndpointDrag,()=>activeDrag.current!==null,suppressMapClick);
  const mapPoints = mapViewport.mobile ? mobilePoints : points;
  const trunkXs = mapViewport.mobile ? [220,284] : [252,292];
- const ready = from !== null && to !== null;
+ const live = now && planAt(now);
+ const selected = planned ? new Date(`${planned.date}T${planned.time}:00+07:00`) : now;
+ const plan = selected && planAt(selected);
+ const peak = manualPeak ?? plan?.peak ?? true;
+ const ready = from !== null && to !== null && from !== to;
+ function changePlan(value: typeof planned) {
+  setPlanned(value);
+  setManualPeak(null);
+  if (!value) setNow(new Date());
+ }
+ function clearLocation() {
+  locationRequest.current++;
+  setLocating(false);
+  setLocationNote('');
+ }
+ function locate() {
+  if (!navigator.geolocation) {
+   setLocationNote('Lokasi tidak tersedia di peramban ini. Pilih stasiun asal secara manual.');
+   return;
+  }
+  const request = ++locationRequest.current;
+  setLocating(true);
+  setLocationNote('');
+  navigator.geolocation.getCurrentPosition(({ coords }) => {
+   if (request !== locationRequest.current) return;
+   const index = nearestStation(coords.latitude, coords.longitude);
+   setFrom(index);
+   setTarget('to');
+   setLocating(false);
+  }, error => {
+   if (request !== locationRequest.current) return;
+   setLocating(false);
+   setLocationNote(error.code === 1
+    ? 'Izin lokasi ditolak. Pilih stasiun asal secara manual atau aktifkan izin lokasi.'
+    : 'Lokasi belum ditemukan. Coba lagi atau pilih stasiun asal secara manual.');
+  }, { timeout: 10000, maximumAge: 60000, enableHighAccuracy: true });
+ }
  const route = ready ? routeBetween(from,to) : [];
  const raw = ready ? fares[from][to] : 0;
  const total = ready ? fareBetween(from,to,peak) : 0;
  function selectStation(index:number) {
   if (suppressClick.current) return;
+  clearLocation();
   const next = selectionAfterClick({from,to,target}, index);
   setFrom(next.from); setTo(next.to); setTarget(next.target);
  }
@@ -84,6 +142,7 @@ export default function LrtCalculator() {
   if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   if (!cancelled) {
    if (drag.moved) {
+    clearLocation();
     const next=selectionAfterDrop({from,to,target},drag.endpoint,dragLocation(event)?.drop??null);
     setFrom(next.from);setTo(next.to);setTarget(next.target);
    } else selectStation(drag.index);
@@ -91,11 +150,11 @@ export default function LrtCalculator() {
   suppressClick.current=true;
   window.setTimeout(()=>{suppressClick.current=false;},0);
  }
- function reset() { const drag=activeDrag.current; activeDrag.current=null; setDragPosition(null); if(drag&&svgRef.current?.hasPointerCapture(drag.pointerId)) svgRef.current.releasePointerCapture(drag.pointerId); mapViewport.reset(); setFrom(null); setTo(null); setTarget('from'); }
- const { mode: scheduleMode, minute: currentMinute } = scheduleNow(now);
- const currentDateLabel = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now);
- const schedule = from !== null && from !== to ? departuresFor(from, scheduleMode, currentMinute, to) : null;
+ function reset() { clearLocation(); const drag=activeDrag.current; activeDrag.current=null; setDragPosition(null); if(drag&&svgRef.current?.hasPointerCapture(drag.pointerId)) svgRef.current.releasePointerCapture(drag.pointerId); mapViewport.reset(); setFrom(null); setTo(null); setTarget('from'); }
+ const currentDateLabel = selected && new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(selected);
+ const schedule = plan && from !== null && from !== to ? departuresFor(from, plan.mode, plan.minute, to) : null;
  const nextDepartures = schedule?.departures ?? [];
+ const last = schedule?.last;
  return <div className="lrt-app">
   <header className="lrt-header"><a href="/lrt/" className="lrt-brand"><span className="brand-icon"><Icon type="train"/></span><span>Kalkulator <b>LRT Jabodebek</b></span></a></header>
   <main className="lrt-main">
@@ -138,42 +197,64 @@ export default function LrtCalculator() {
      <div className="map-footer"><span><b>A</b> Stasiun asal</span><span><b>B</b> Stasiun tujuan</span></div>
     </section>
     <aside className="journey-panel">
-     <section className="journey-card"><div className="card-heading"><h2>Perjalananmu</h2><span className="step-label">{ready?'2 / 2':from!==null?'1 / 2':'0 / 2'} dipilih</span></div>
+     <section className="journey-card"><div className="card-heading"><h2>Perjalananmu</h2><button className="planner-action" onClick={locate} disabled={locating} aria-describedby="location-status">
+       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3"/></svg>
+       {locating ? 'Mencari…' : 'Stasiun terdekat'}
+      </button></div>
+      <p role="status" id="location-status">{locationNote}</p>
       <div className="station-fields">
-       <div className={`station-field ${target==='from'?'active':''}`}><span className="field-marker">A</span><label htmlFor="origin">Dari stasiun</label><select id="origin" value={from??''} onFocus={()=>setTarget('from')} onChange={e=>{setFrom(e.target.value===''?null:Number(e.target.value));setTarget('to');}}><option value="">Pilih stasiun asal</option>{stations.map((name,i)=><option key={name} value={i}>{name}</option>)}</select></div>
-       <button className="swap-button" onClick={()=>{setFrom(to);setTo(from);}} aria-label="Tukar stasiun asal dan tujuan"><Icon type="swap"/></button>
+       <div className={`station-field ${target==='from'?'active':''}`}><span className="field-marker">A</span><label htmlFor="origin">Dari stasiun</label><select id="origin" value={from??''} onFocus={()=>setTarget('from')} onChange={e=>{clearLocation();setFrom(e.target.value===''?null:Number(e.target.value));setTarget('to');}}><option value="">Pilih stasiun asal</option>{stations.map((name,i)=><option key={name} value={i}>{name}</option>)}</select></div>
+       <button className="swap-button" onClick={()=>{clearLocation();setFrom(to);setTo(from);}} aria-label="Tukar stasiun asal dan tujuan"><Icon type="swap"/></button>
        <div className={`station-field ${target==='to'?'active':''}`}><span className="field-marker destination">B</span><label htmlFor="destination">Ke stasiun</label><select id="destination" value={to??''} onFocus={()=>setTarget('to')} onChange={e=>{setTo(e.target.value===''?null:Number(e.target.value));setTarget('from');}}><option value="">Pilih stasiun tujuan</option>{stations.map((name,i)=><option key={name} value={i}>{name}</option>)}</select></div>
       </div>
-      <h3>Waktu perjalanan</h3><div className="period-toggle" role="group" aria-label="Pilih periode tarif"><button className={peak?'chosen':''} aria-pressed={peak} onClick={()=>setPeak(true)}>Jam sibuk</button><button className={!peak?'chosen':''} aria-pressed={!peak} onClick={()=>setPeak(false)}>Di luar jam sibuk/libur</button></div>
-      <p className="period-explanation">{peak?'Senin–Jumat, 06.00–08.59 & 16.00–19.59 WIB.':'Hari kerja, 09.00–15.59 & 20.00–05.59 WIB. Sepanjang Sabtu, Minggu, dan libur nasional.'}</p>
-      <div className="fare-result" aria-live="polite" aria-atomic="true"><div className="fare-top"><span>Tarif perjalanan</span><span className="fare-tag">{peak?'JAM SIBUK':'DI LUAR JAM SIBUK'}</span></div><div className={`fare-value ${!ready?'empty':''}`}>{ready?rupiah(total):'Rp—'}</div>{!ready&&<p>Pilih asal dan tujuan untuk melihat tarif.</p>}
-       {ready&&<div className="fare-breakdown"><div><span>Tarif pada tabel</span><b>{rupiah(raw)}</b></div><div><span>Batas maksimal {peak?'jam sibuk':'di luar jam sibuk'}</span><b>{rupiah(peak?20000:10000)}</b></div>{raw>total&&<div className="savings"><span>Potongan batas tarif</span><b>−{rupiah(raw-total)}</b></div>}</div>}
+      {from !== null && from === to && <p className="planner-hint" role="status">Pilih tujuan yang berbeda dari stasiun asal.</p>}
+      <div className="planner-heading">
+       <h3>{planned ? 'Waktu perjalanan' : live ? `Sekarang · ${formatClock(live.minute)} WIB` : 'Waktu perjalanan'}</h3>
+       <button className="planner-action" disabled={!live} onClick={()=>live && changePlan(planned ? null : { date: live.date, time: live.time })}>
+        {planned ? 'Kembali ke sekarang' : 'Ubah waktu'}
+       </button>
       </div>
-      {schedule && <section className="schedule-card" aria-live="polite">
+      {planned ? <div className="planner-fields">
+       <label>Tanggal<input type="date" min={live?.date} max="9999-12-31" value={planned.date}
+        onChange={e=>{if(e.target.value && e.target.validity.valid) changePlan({...planned, date:e.target.value});}}/></label>
+       <label>Jam masuk (WIB)<input type="time" value={planned.time}
+        onChange={e=>{if(e.target.value) changePlan({...planned, time:e.target.value});}}/></label>
+      </div> : <p className="planner-now">{currentDateLabel}{plan && !plan.nationalHoliday && ` · ${scheduleLabel(plan.mode)}`}</p>}
+      {plan?.nationalHoliday && <p className="planner-hint">Libur nasional. Jadwal mengacu pada akhir pekan. Periksa pengumuman khusus KAI.</p>}
+      {plan && !plan.calendarKnown && <p className="planner-hint">Libur nasional tahun ini belum tercakup.</p>}
+      <details className="fare-options">
+       <summary>Tarif {manualPeak === null ? 'otomatis' : 'manual'} · {peak ? 'Jam sibuk' : 'Di luar jam sibuk/libur'}</summary>
+      <div className="period-toggle" role="group" aria-label="Pilih periode tarif">
+       <button className={peak?'chosen':''} aria-pressed={peak} onClick={()=>setManualPeak(true)}>Jam sibuk</button>
+       <button className={!peak?'chosen':''} aria-pressed={!peak} onClick={()=>setManualPeak(false)}>Di luar jam sibuk/libur</button>
+      </div>
+       <p className="period-explanation">Tarif otomatis mengikuti jam masuk stasiun. Jam sibuk berlaku pada hari kerja pukul 06.00–08.59 dan 16.00–19.59 WIB.</p>
+       {manualPeak !== null && <button className="planner-action" onClick={()=>setManualPeak(null)}>Gunakan otomatis</button>}
+      </details>
+      <div className="fare-result" aria-live="polite" aria-atomic="true"><div className="fare-top"><span>Tarif perjalanan</span></div><div className={`fare-value ${!ready?'empty':''}`}>{ready?rupiah(total):'Rp—'}</div>{!ready&&<p>Pilih asal dan tujuan untuk melihat tarif.</p>}
+       {ready&&<details className="fare-detail"><summary>Rincian tarif</summary><div className="fare-breakdown"><div><span>Tarif pada tabel</span><b>{rupiah(raw)}</b></div><div><span>Batas maksimal {peak?'jam sibuk':'di luar jam sibuk'}</span><b>{rupiah(peak?20000:10000)}</b></div>{raw>total&&<div className="savings"><span>Potongan batas tarif</span><b>−{rupiah(raw-total)}</b></div>}</div></details>}
+      </div>
+      {ready && schedule && !last && <p className="schedule-footnote" role="status">Tidak ada kereta langsung untuk rute ini.</p>}
+      {schedule && plan && last && <section className="schedule-card" aria-live="polite">
        <div className="schedule-heading">
-        <div><h3>Keberangkatan berikutnya</h3><p>{currentDateLabel} · {scheduleLabel(scheduleMode)}</p></div>
-        <span className="schedule-clock"><b>JAM SEKARANG</b><strong>{formatClock(currentMinute)} WIB</strong></span>
+        <div><h3>Keberangkatan berikutnya</h3>{planned && <p>{currentDateLabel} · {plan.nationalHoliday ? 'Libur nasional' : scheduleLabel(plan.mode)}</p>}</div>
        </div>
        {nextDepartures.length ? <div className="departure-list">
-        {nextDepartures.map(({ minute, destination, scheduledArrival, transfer, alternateMinute }, i) => (
+        {nextDepartures.map(({ minute, destination, scheduledArrival, alternateMinute }, i) => (
          <div className="departure-row" key={`${minute}-${i}`}>
           <span className="departure-time">{formatClock(minute)}</span>
           <span className="departure-label">→ {destination}</span>
           {ready && <span className="arrival-time">{scheduledArrival === null
            ? 'Jam tiba belum tersedia'
            : <>Estimasi tiba <span>{formatClock(scheduledArrival)} WIB</span></>}</span>}
-          {transfer && <span className="departure-note">Tiba di Cawang {formatClock(transfer.arrival)}. Lanjut ke {transfer.destination} pukul {formatClock(transfer.departure)}.</span>}
           {alternateMinute && <span className="departure-note">Tabel juga mencantumkan {formatClock(alternateMinute)} untuk kereta ini. Gunakan jam lebih awal.</span>}
          </div>
         ))}
-       </div> : <p className="schedule-empty">{schedule.viaCawang
-        ? 'Tidak ada lagi perjalanan dengan sambungan di Cawang hari ini.'
-        : 'Tidak ada keberangkatan lagi hari ini.'}</p>}
+       </div> : <p className="schedule-empty">Tidak ada lagi kereta setelah waktu ini.</p>}
+       {ready && <div className="last-train"><span>Kereta terakhir</span><b>{formatClock(last.minute)} WIB</b></div>}
        {nextDepartures.length > 0 && (ready ? <details className="schedule-method">
         <summary>Cara menghitung estimasi</summary>
-        {schedule.viaCawang
-          ? <p>Estimasi mengikuti jadwal kedua kereta, termasuk waktu tunggu di Cawang. Kalkulator memilih sambungan pertama dengan waktu transit minimal {transferMinutes} menit.</p>
-          : <p>Jam berangkat dan estimasi tiba di {stations[to]} mengikuti jadwal kereta yang sama. Jika waktu di tabel tidak konsisten, estimasi tidak ditampilkan.</p>}
+        <p>Jam berangkat dan estimasi tiba di {stations[to]} mengikuti jadwal kereta yang sama. Jika waktu di tabel tidak konsisten, estimasi tidak ditampilkan.</p>
        </details> : <p className="schedule-footnote">Pilih tujuan untuk melihat estimasi tiba.</p>)}
       </section>}
      </section>

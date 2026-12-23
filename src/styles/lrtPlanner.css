@@ -1,0 +1,160 @@
+.journey-card .card-heading,
+.planner-heading,
+.last-train {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+
+.journey-card .card-heading {
+  margin-bottom: 14px;
+}
+
+.planner-heading {
+  min-height: 34px;
+  margin-bottom: 0;
+}
+
+.planner-heading h3 {
+  margin: 0;
+}
+
+.planner-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 0;
+  border-radius: 6px;
+  padding: 9px 3px;
+  color: #304bb2;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.planner-action:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.planner-action:disabled {
+  color: #637884;
+  cursor: progress;
+}
+
+.planner-action:focus-visible, .planner-fields input:focus-visible {
+  outline: 2px solid #304bb2;
+  outline-offset: 2px;
+}
+
+.planner-hint, #location-status, .planner-now, .planner-fields label {
+  color: #536c7c;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.planner-now, .planner-hint, #location-status {
+  margin: 0 0 10px;
+}
+
+#location-status:empty {
+  margin: 0;
+}
+
+.journey-card .station-fields {
+  margin-bottom: 16px;
+}
+
+.planner-fields {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.planner-fields label, .planner-fields input {
+  min-width: 0;
+}
+
+.planner-fields input {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px;
+  height: 42px;
+  border: 1px solid #dbe4ea;
+  background: #fafcfd;
+  border-radius: 9px;
+  font: 600 14px 'DM Sans', sans-serif;
+  color: #192c3c;
+}
+
+.journey-card .period-explanation {
+  font-size: 12px;
+  color: #536c7c;
+  margin: 8px 0 0;
+  line-height: 1.55;
+}
+
+.last-train {
+  padding: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+
+.last-train > span {
+  color: #536c7c;
+}
+
+.fare-options {
+  margin: 0 0 12px;
+  color: #354857;
+  font-size: 13px;
+}
+
+.fare-options summary, .fare-detail summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 6px 0;
+}
+
+.fare-options[open] summary {
+  margin-bottom: 6px;
+}
+
+.fare-detail {
+  font-size: 12px;
+  margin-top: 6px;
+  color: #cad8e3;
+}
+
+.fare-detail .fare-breakdown {
+  margin-top: 8px;
+}
+
+.journey-card .fare-value {
+  margin-top: 5px;
+}
+
+.journey-card .fare-result {
+  padding: 17px 20px;
+}
+
+.journey-card .schedule-footnote {
+  color: #536c7c;
+}
+
+@media (max-width: 390px), (min-width: 761px) and (max-width: 940px) {
+  .journey-card .card-heading h2 { font-size: 18px; }
+  .planner-action { font-size: 12px; }
+  .planner-fields { gap: 6px; }
+  .planner-fields input { font-size: 13px; padding: 5px; }
+}
+
+@media (max-width: 345px) {
+  .planner-fields { grid-template-columns: 1fr; }
+}
